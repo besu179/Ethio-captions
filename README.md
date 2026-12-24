@@ -1,6 +1,6 @@
 # EthioCaptions
 
-**Transcribe Amharic (አማርኛ), Tigrinya (ትግርኛ), and Afaan Oromoo directly inside Adobe Premiere Pro (2023–2026).**
+**Transcribe Amharic (አማርኛ), Tigrinya (ትግርኛ), and Afaan Oromoo directly inside Adobe Premiere Pro (2021+).**
 
 EthioCaptions is an open-source, FFmpeg-first Adobe Premiere Pro CEP plugin backed by a decoupled local Python engine. It exports **UTF-8 BOM `.srt`**, **`.vtt`**, and unified **`.json`** transcripts (with optional word-level timings ready for After Effects).
 
