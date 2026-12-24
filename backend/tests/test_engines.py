@@ -10,7 +10,12 @@ import pytest
 import soundfile as sf
 
 from app.engines.base import TranscriptionOptions
-from app.engines.gemini import GeminiTranscriber, build_gemini_prompt
+from app.engines.gemini import (
+    GeminiTranscriber,
+    _GeminiSegment,
+    build_gemini_prompt,
+    normalize_chunk_timestamps,
+)
 from app.engines.local_ctc import LocalCtcTranscriber
 from app.engines.local_whisper import LocalWhisperTranscriber
 from app.vad import AudioChunk
@@ -103,9 +108,10 @@ def test_local_ctc_runs_via_onnx_interface(tmp_path: Path) -> None:
 
 
 def test_gemini_prompt_directives_and_loanword_toggle() -> None:
-    p_am_on = build_gemini_prompt("am", keep_english_loanwords=True)
+    p_am_on = build_gemini_prompt("am", keep_english_loanwords=True, chunk_duration_s=120.5)
     assert "Fidäl" in p_am_on
     assert "Latin script" in p_am_on
+    assert "120.5 seconds long" in p_am_on
 
     p_ti_off = build_gemini_prompt("ti", keep_english_loanwords=False)
     assert "Tigrinya" in p_ti_off
@@ -114,6 +120,36 @@ def test_gemini_prompt_directives_and_loanword_toggle() -> None:
     p_om = build_gemini_prompt("om", keep_english_loanwords=True)
     assert "Qubee" in p_om
     assert "glottal stops" in p_om
+
+
+def test_gemini_chunk_timestamp_rescaling_and_clamping() -> None:
+    # Systematic drift >5%: 140s returned for a 100s chunk -> proportionally rescaled to [0, 100]
+    drifted = [
+        _GeminiSegment(start_sec=0.0, end_sec=70.0, text="part 1"),
+        _GeminiSegment(start_sec=70.0, end_sec=140.0, text="part 2"),
+    ]
+    rescaled = normalize_chunk_timestamps(drifted, chunk_duration_s=100.0)
+    assert len(rescaled) == 2
+    assert rescaled[0].start == 0.0
+    assert rescaled[0].end == 50.0
+    assert rescaled[1].start == 50.0
+    assert rescaled[1].end == 100.0
+
+    # Minor overshoot <=5%: clamped directly without rescaling earlier cues
+    slight = [
+        _GeminiSegment(start_sec=0.0, end_sec=50.0, text="part 1"),
+        _GeminiSegment(start_sec=50.0, end_sec=103.0, text="part 2"),
+    ]
+    clamped = normalize_chunk_timestamps(slight, chunk_duration_s=100.0)
+    assert clamped[0].end == 50.0
+    assert clamped[1].end == 100.0
+
+
+def test_gemini_default_chunk_window_is_tight() -> None:
+    engine = GeminiTranscriber(api_key="dummy")
+    assert engine.target_chunk_s == 120.0
+    assert engine.max_single_chunk_s == 150.0
+    assert engine.overlap_s == 6.0
 
 
 def test_gemini_cleans_up_uploaded_files_on_success_and_error(tmp_path: Path) -> None:

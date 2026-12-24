@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -28,7 +29,12 @@ class _GeminiTranscriptResponse(BaseModel):
     segments: list[_GeminiSegment] = Field(default_factory=list)
 
 
-def build_gemini_prompt(language: str, keep_english_loanwords: bool) -> str:
+def build_gemini_prompt(
+    language: str,
+    keep_english_loanwords: bool,
+    *,
+    chunk_duration_s: float | None = None,
+) -> str:
     """Construct language- and orthography-specific transcription instructions."""
     if language == "am":
         lang_rule = (
@@ -64,14 +70,66 @@ def build_gemini_prompt(language: str, keep_english_loanwords: bool) -> str:
             "Transliterate borrowed words naturally into the target script where standard."
         )
 
+    duration_rule = ""
+    if chunk_duration_s is not None and chunk_duration_s > 0:
+        duration_rule = (
+            f"This audio clip is exactly {chunk_duration_s:.1f} seconds long; "
+            f"keep every start_sec and end_sec strictly within [0.0, {chunk_duration_s:.1f}]. "
+        )
+
     return (
         "Transcribe the provided audio accurately into short, natural subtitle segments. "
         "Timestamps (start_sec, end_sec) must be relative to the beginning of this audio clip "
-        "starting at 0.0 seconds. Do not skip spoken phrases and do not translate.\n"
+        f"starting at 0.0 seconds. {duration_rule}"
+        "Do not skip spoken phrases and do not translate.\n"
         f"- {lang_rule}\n"
         f"- {loanword_rule}\n"
         "Return only valid JSON matching the requested schema."
     )
+
+
+def normalize_chunk_timestamps(
+    raw_segments: list[_GeminiSegment],
+    chunk_duration_s: float,
+    *,
+    rescale_threshold: float = 1.05,
+) -> list[CaptionSegment]:
+    """Clamp (and proportionally rescale if drifting >5%) chunk-relative Gemini timestamps."""
+    valid = [s for s in raw_segments if s.text.strip()]
+    if not valid or chunk_duration_s <= 0:
+        return []
+
+    max_end = max(max(0.0, float(s.end_sec), float(s.start_sec)) for s in valid)
+    scale = (
+        chunk_duration_s / max_end
+        if max_end > chunk_duration_s * rescale_threshold
+        else 1.0
+    )
+
+    out: list[CaptionSegment] = []
+    for raw_seg in valid:
+        start_s = round(float(raw_seg.start_sec) * scale, 3)
+        end_s = round(float(raw_seg.end_sec) * scale, 3)
+        start_s = min(chunk_duration_s, max(0.0, start_s))
+        end_s = min(chunk_duration_s, max(start_s, end_s))
+        out.append(
+            CaptionSegment(
+                id=len(out) + 1,
+                start=start_s,
+                end=end_s,
+                text=raw_seg.text.strip(),
+            )
+        )
+    return out
+
+
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    """Return True for temporary Gemini rate-limit or overload errors worth retrying."""
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if code in (429, 500, 502, 503, 504):
+        return True
+    msg = str(exc).upper()
+    return any(tok in msg for tok in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "DEADLINE"))
 
 
 class GeminiTranscriber(BaseTranscriber):
@@ -86,9 +144,11 @@ class GeminiTranscriber(BaseTranscriber):
         *,
         model_name: str | None = None,
         client: Any | None = None,
-        target_chunk_s: float = 420.0,
-        max_single_chunk_s: float = 480.0,
-        overlap_s: float = 10.0,
+        target_chunk_s: float = 120.0,
+        max_single_chunk_s: float = 150.0,
+        overlap_s: float = 6.0,
+        max_retries: int = 4,
+        retry_base_delay_s: float = 2.0,
     ) -> None:
         self.api_key = (api_key or os.environ.get("GEMINI_API_KEY") or "").strip()
         self.model_name = (
@@ -98,6 +158,8 @@ class GeminiTranscriber(BaseTranscriber):
         self.target_chunk_s = target_chunk_s
         self.max_single_chunk_s = max_single_chunk_s
         self.overlap_s = overlap_s
+        self.max_retries = max_retries
+        self.retry_base_delay_s = retry_base_delay_s
         self.last_detected_language: str | None = None
 
     def _get_client(self) -> Any:
@@ -144,7 +206,6 @@ class GeminiTranscriber(BaseTranscriber):
         from google.genai import types
 
         client = self._get_client()
-        prompt = build_gemini_prompt(options.language, options.keep_english_loanwords)
         total = len(planned)
         chunk_results: list[tuple[AudioChunk, list[CaptionSegment]]] = []
 
@@ -156,20 +217,48 @@ class GeminiTranscriber(BaseTranscriber):
 
                 s_idx = int(ch.start * options.sample_rate)
                 e_idx = int(ch.end * options.sample_rate)
+                chunk_audio = audio[s_idx:e_idx]
+                actual_dur_s = len(chunk_audio) / float(options.sample_rate)
                 chunk_wav = tmp_root / f"chunk_{idx}.wav"
-                sf.write(chunk_wav, audio[s_idx:e_idx], options.sample_rate, subtype="PCM_16")
+                sf.write(chunk_wav, chunk_audio, options.sample_rate, subtype="PCM_16")
+                prompt = build_gemini_prompt(
+                    options.language,
+                    options.keep_english_loanwords,
+                    chunk_duration_s=actual_dur_s,
+                )
 
                 uploaded = client.files.upload(file=str(chunk_wav))
                 try:
-                    response = client.models.generate_content(
-                        model=self.model_name,
-                        contents=[uploaded, prompt],
-                        config=types.GenerateContentConfig(
-                            response_mime_type="application/json",
-                            response_schema=_GeminiTranscriptResponse,
-                            temperature=0.1,
-                        ),
-                    )
+                    response = None
+                    for attempt in range(self.max_retries + 1):
+                        try:
+                            response = client.models.generate_content(
+                                model=self.model_name,
+                                contents=[uploaded, prompt],
+                                config=types.GenerateContentConfig(
+                                    response_mime_type="application/json",
+                                    response_schema=_GeminiTranscriptResponse,
+                                    temperature=0.1,
+                                ),
+                            )
+                            break
+                        except Exception as exc:
+                            if (
+                                attempt >= self.max_retries
+                                or not _is_transient_gemini_error(exc)
+                            ):
+                                raise
+                            delay_s = self.retry_base_delay_s * (2**attempt)
+                            if on_progress:
+                                on_progress(
+                                    f"chunk {idx}/{total} busy — retrying in {delay_s:.0f}s "
+                                    f"({attempt + 1}/{self.max_retries})",
+                                    idx,
+                                    total,
+                                )
+                            time.sleep(delay_s)
+
+                    assert response is not None
                     parsed = response.parsed
                     if isinstance(parsed, _GeminiTranscriptResponse):
                         payload = parsed
@@ -179,21 +268,7 @@ class GeminiTranscriber(BaseTranscriber):
                     if self.last_detected_language is None:
                         self.last_detected_language = payload.detected_language
 
-                    local_segs: list[CaptionSegment] = []
-                    for raw_seg in payload.segments:
-                        text = raw_seg.text.strip()
-                        if not text:
-                            continue
-                        start_s = max(0.0, round(float(raw_seg.start_sec), 3))
-                        end_s = max(start_s, round(float(raw_seg.end_sec), 3))
-                        local_segs.append(
-                            CaptionSegment(
-                                id=len(local_segs) + 1,
-                                start=start_s,
-                                end=end_s,
-                                text=text,
-                            )
-                        )
+                    local_segs = normalize_chunk_timestamps(payload.segments, actual_dur_s)
                     chunk_results.append((ch, local_segs))
                 finally:
                     try:
