@@ -1,0 +1,31 @@
+# Media & large audio fixtures
+samples/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.m4a
+
+# Python & uv environments
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Local AI model weights & Hugging Face caches
+models/
+.cache/
+*.bin
+*.onnx
+*.safetensors
+
+# Secrets & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db

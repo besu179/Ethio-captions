@@ -1,9 +1,9 @@
 # EthioCaptions — End-to-End Project Blueprint
 
-> **Status:** Planning / Blueprint (Pre-Implementation)  
-> **Scope:** v1.0 Adobe Premiere Pro Plugin (with shared backend ready for v1.1 After Effects, v1.2 DaVinci Resolve, v1.3 CapCut Desktop)  
+> **Status:** Phase 0 — Architecture & Design Decisions Locked (Rounds 1 & 2 Complete)  
+> **Scope:** v1.0 Adobe Premiere Pro 2023–2026 Plugin (with shared backend ready for v1.1 After Effects, v1.2 DaVinci Resolve, v1.3 CapCut Desktop)  
 > **Languages:** Amharic (`am` / አማርኛ), Tigrinya (`ti` / ትግርኛ), Afaan Oromoo (`om`), and Auto-Detect (`auto`)  
-> **License Target:** MIT (Open Source)
+> **License Target:** MIT (Open Source; attribution preserved for CC-BY-4.0 model derivatives)
 
 ---
 
@@ -50,7 +50,7 @@
 │  3. engines/                                                               │
 │      ├─ local_whisper.py  (Amharic GPU: b1n1yam/shook-medium-amharic-2k)   │
 │      ├─ local_ctc.py      (Amharic CPU: snapwre/hohe-asr-amharic)          │
-│      └─ gemini.py         (Online BYOK: gemini-2.5-flash via google-genai) │
+│      └─ gemini.py         (Online BYOK: gemini-3.5-flash-lite via google-genai) │
 │  4. formatter.py      ──► Script-aware wrapping (Ethiopic vs Qubee) + BOM  │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -60,9 +60,9 @@
 2. **Spawn Backend:** Node spawns the backend executable/runtime passing `--port <port> --parent-pid <premiere_or_cep_pid>`.
 3. **Orphan Watchdog:** A background thread inside FastAPI polls whether `parent-pid` is still alive every 5 seconds; if Premiere crashes or quits unexpectedly, the backend shuts down cleanly and deletes temporary files.
 4. **Hardware & Config Probe:** Panel calls `GET /health`, `GET /hardware`, and `GET /settings` on startup.
-5. **Cross-Platform App Data:** Stored via `platformdirs`:
-   * **Windows:** `%APPDATA%\EthioCaptions\` (`config.json`, `models/`, `logs/`)
-   * **macOS:** `~/Library/Application Support/EthioCaptions/`
+5. **Cross-Platform App Data & Secure Key Storage:**
+   * Settings, logs, and model caches live via `platformdirs` in `%APPDATA%\EthioCaptions\` (Windows) or `~/Library/Application Support/EthioCaptions/` (macOS).
+   * The Gemini API key is stored via OS credential storage (`keyring` → Windows Credential Manager / macOS Keychain, with local JSON fallback only if headless/unavailable).
 
 ---
 
@@ -71,16 +71,21 @@
 ```text
 ethio-captions/
 ├── BLUEPRINT.md                     # Master project blueprint (this document)
+├── .gitignore                       # Ignores samples/, *.mp4, *.wav, .venv/, models/
 ├── README.md                        # Bilingual English/Amharic docs + demo GIF
 ├── LICENSE                          # MIT License
-├── backend/                         # NLE-agnostic Python transcription server
-│   ├── pyproject.toml               # Dependencies (uv/pip) & build configuration
+├── samples/                         # Git-ignored local test clips & 16kHz WAVs
+├── backend/                         # NLE-agnostic Python transcription server (Python 3.12 via uv)
+│   ├── pyproject.toml               # Dependencies (uv) & Python 3.12 pin
+│   ├── .python-version              # 3.12
+│   ├── scripts/
+│   │   └── phase0_spike.py          # Phase 0 VAD, CT2/ONNX conversion & accuracy benchmark
 │   ├── app/
 │   │   ├── __init__.py
 │   │   ├── main.py                  # FastAPI app, routes, SSE job/download streams
-│   │   ├── config.py                # platformdirs paths, API key storage, port/PID watchdog
+│   │   ├── config.py                # platformdirs paths, keyring API key storage, port/PID watchdog
 │   │   ├── hardware.py              # NVIDIA CUDA VRAM, Apple Silicon, & CPU RAM detector
-│   │   ├── schemas.py               # Pydantic models (TimelineManifest, CaptionSegment, etc.)
+│   │   ├── schemas.py               # Pydantic models (TimelineManifest, CaptionSegment + words[], etc.)
 │   │   ├── audio_builder.py         # ffprobe validation, ffmpeg slice extraction, NumPy timeline mix
 │   │   ├── vad.py                   # Silero VAD ONNX segmentation & chunk-offset stitching
 │   │   ├── formatter.py             # Script-aware line wrapper (Ethiopic/Qubee), hygiene, BOM SRT & JSON
@@ -88,20 +93,20 @@ ethio-captions/
 │   │   └── engines/
 │   │       ├── __init__.py
 │   │       ├── base.py              # Abstract BaseTranscriber interface
-│   │       ├── local_whisper.py     # GPU Amharic (b1n1yam/shook-medium-amharic-2k)
-│   │       ├── local_ctc.py         # CPU Amharic (snapwre/hohe-asr-amharic)
-│   │       └── gemini.py            # Online BYOK (google-genai / gemini-2.5-flash)
+│   │       ├── local_whisper.py     # GPU Amharic (b1n1yam/shook-medium-amharic-2k CT2)
+│   │       ├── local_ctc.py         # CPU Amharic (snapwre/hohe-asr-amharic ONNX/CTC)
+│   │       └── gemini.py            # Online BYOK (google-genai / gemini-3.5-flash-lite)
 │   └── tests/
-│       ├── fixtures/                # Short Amharic, Tigrinya, Afaan Oromoo & mixed test WAVs
+│       ├── fixtures/                # Short Amharic, Tigrinya, Afaan Oromoo & mixed test clips
 │       ├── test_audio_builder.py
 │       ├── test_vad.py
 │       ├── test_formatter.py
 │       ├── test_engines.py
 │       └── test_api.py
 ├── plugins/
-│   └── premiere-cep/                # v1.0 Adobe Premiere Pro CEP Extension
+│   └── premiere-cep/                # v1.0 Adobe Premiere Pro CEP Extension (Vanilla JS)
 │       ├── CSXS/
-│       │   └── manifest.xml         # PPRO [22.0, 26.9], CSXS 11/12, --enable-nodejs
+│       │   └── manifest.xml         # PPRO [23.0,99.9], CSXS 11.0 (2023–2026), --enable-nodejs
 │       ├── client/
 │       │   ├── index.html
 │       │   ├── styles.css           # Adobe Spectrum-inspired dark/light theme + Ethiopic font CSS
@@ -113,16 +118,18 @@ ethio-captions/
 │       │       ├── preflight_ui.js  # Blocker / Warning modal & external WAV fallback picker
 │       │       └── editor_ui.js     # Inline editable caption table, split/merge, jump-to-timecode
 │       └── host/
-│           └── premiere.jsx         # Timeline audio inspection, playhead seek, SRT bin/track import
+│           └── premiere.jsx         # Timeline audio inspection, playhead seek, versioned SRT bin/track import
 ├── assets/
-│   └── fonts/
-│       ├── NotoSansEthiopic-Regular.ttf
-│       ├── NotoSansEthiopic-Bold.ttf
-│       └── NotoSans-Regular.ttf     # Clean Qubee Latin glyph coverage
+│   ├── fonts/
+│   │   ├── NotoSansEthiopic-Regular.ttf
+│   │   ├── NotoSansEthiopic-Bold.ttf
+│   │   └── NotoSans-Regular.ttf     # Clean Qubee Latin glyph coverage
+│   └── styles/
+│       └── EthioCaptions_NotoSansEthiopic.prtextstyle
 ├── installers/
 │   ├── build_backend.py             # Packaging script (backend + static ffmpeg/ffprobe)
-│   ├── install_windows.bat          # PlayerDebugMode (CSXS.11 & 12), font install, extension copy
-│   └── install_mac.command          # defaults write + killall cfprefsd, font install, extension copy
+│   ├── install_windows.bat          # PlayerDebugMode (CSXS.11 & 12), font + .prtextstyle install, extension copy
+│   └── install_mac.command          # defaults write + killall cfprefsd, font + .prtextstyle install, extension copy
 └── docs/                            # Future v1.1+ integration notes (AE, Resolve, CapCut)
 ```
 
@@ -185,12 +192,15 @@ ethio-captions/
         "ሰላም እንዴት ናችሁ ዛሬ",
         "ስለ ቴክኖሎጂ እንወያያለን።"
       ],
-      "confidence": 0.94
+      "confidence": 0.94,
+      "words": [
+        { "word": "ሰላም", "start": 0.40, "end": 0.78 }
+      ]
     }
   ]
 }
 ```
-*Note:* `start` and `end` inside `segments` are relative to `source_origin_sec` (so `.srt` cues always start cleanly from `00:00:00,000`, and `premiere.jsx` places the `.srt` caption track at `source_origin_sec` on the Premiere timeline).
+*Note:* `start` and `end` inside `segments` are relative to `source_origin_sec` (so `.srt` cues always start cleanly from `00:00:00,000`, and `premiere.jsx` places the `.srt` caption track at `source_origin_sec` on the Premiere timeline). `words` is optional (`[]` when an engine does not emit word-level timings) so v1.1 After Effects kinetic text animations require zero schema changes later.
 
 ### 4.3 FastAPI Endpoints (`main.py`)
 
@@ -272,7 +282,7 @@ Using **Silero VAD (ONNX)** (~2 MB, fast CPU execution, zero PyTorch dependency 
 | :--- | :--- | :--- | :--- | :--- |
 | `local_whisper.py` | Amharic (`am`) | NVIDIA CUDA (`>=6 GB VRAM`) | `b1n1yam/shook-medium-amharic-2k` | Prefer converting/running via **CTranslate2 (`faster-whisper`)** with `float16` (or fallback `transformers` `AutoModelForSpeechSeq2Seq` with `language="am", task="transcribe"`). Runs per VAD chunk. |
 | `local_ctc.py` | Amharic (`am`) | CPU (Windows/macOS) or low VRAM (`<6 GB`) | `snapwre/hohe-asr-amharic` | `AutoModelForCTC` + `AutoProcessor` (`wav2vec2-bert`, ~600M params). Single-pass inference per 16 kHz VAD chunk; optional ONNX export investigation in Stage 3 to shrink bundle size. |
-| `gemini.py` | Amharic (`am`), Tigrinya (`ti`), Afaan Oromoo (`om`), Auto (`auto`) | Online (User BYOK) | `google-genai` (`gemini-2.5-flash`) | Uploads audio chunk via `client.files.upload()`, enforces Pydantic `response_schema`, deletes remote uploaded file via `client.files.delete()` in `finally:` for privacy. |
+| `gemini.py` | Amharic (`am`), Tigrinya (`ti`), Afaan Oromoo (`om`), Auto (`auto`) | Online (User BYOK) | `google-genai` (`gemini-3.5-flash-lite`) | Uploads audio chunk via `client.files.upload()`, enforces Pydantic `response_schema`, deletes remote uploaded file via `client.files.delete()` in `finally:` for privacy. |
 
 #### Gemini Prompt & Schema Rules (`gemini.py`)
 * **Structured Output Schema:** `segments: list[{ start_sec: float, end_sec: float, text: str }]`, `detected_language: Literal["am", "ti", "om", "mixed"]`.
@@ -280,13 +290,15 @@ Using **Silero VAD (ONNX)** (~2 MB, fast CPU execution, zero PyTorch dependency 
   * `am` (Amharic): Strict Unicode **Ge'ez / Fidäl** script (`ሀ–ፖ`), native Ethiopic punctuation (`።`, `፣`, `፤`) where natural.
   * `ti` (Tigrinya): Strict Unicode **Fidäl** script using Tigrinya-specific characters accurately (e.g., `ቐ/ቘ`, `ኸ`, `ቨ`, preserving Tigrinya vocabulary rather than drifting into Amharic).
   * `om` (Afaan Oromoo): Standard **Qubee** Latin orthography preserving long vowels (`aa`, `ee`, `ii`, `oo`, `uu`), geminated consonants (`bb`, `dd`, `tt`), digraphs (`ch`, `dh`, `ny`, `ph`, `sh`), and glottal stops (`'`).
-  * **English Loanword Toggle:**
-    * *OFF (Default):* Transliterate phonetic borrowings naturally or keep strictly in target script when standard.
-    * *ON:* Keep technical/English code-switched terms in English (e.g., `"Adobe Premiere"`, `"AI"`, `"podcast"`) instead of phonetic Fidäl transliteration.
+  * **English Loanword Toggle (Default: ON for Gemini):**
+    * *ON (Default):* Keep technical/English code-switched terms in Latin script (e.g., `"Adobe Premiere"`, `"AI"`, `"podcast"`) instead of phonetic Fidäl transliteration.
+    * *OFF:* Transliterate phonetic borrowings naturally or keep strictly in target script when standard.
 
 ### 6.3 Script-Aware Formatter & Subtitle Hygiene (`formatter.py`)
 1. **Unicode Normalization:** Apply `unicodedata.normalize("NFC", text)` and strip zero-width garbage characters.
-2. **Line Wrapping Rules:**
+2. **Ethiopic Punctuation Mode (Default: Minimal Modern):**
+   * By default, keep mid-sentence punctuation (`፣`, `?`, `!`) and strip trailing `።` at the end of single-sentence caption blocks for clean broadcast/social readability (toggleable to preserve trailing `።`).
+3. **Line Wrapping Rules:**
    * **Ethiopic (`am`, `ti`):** Target **32–38 characters per line** (max 2 lines per cue). Prefer breaking after Ethiopic punctuation (`።`, `፣`, `፤`, `፡`) or spaces (` `). Never split mid-word unless a single token exceeds max CPL.
    * **Qubee (`om`):** Target **40–45 characters per line** (max 2 lines per cue). Break strictly at whitespace; never split digraphs (`ch`, `dh`, `ny`, `ph`, `sh`) or apostrophe words (`bu'aa`, `har'a`).
 3. **Timing Hygiene:**
@@ -300,10 +312,11 @@ Using **Silero VAD (ONNX)** (~2 MB, fast CPU execution, zero PyTorch dependency 
 
 ## 7. Premiere Pro CEP Panel & ExtendScript Details (`plugins/premiere-cep/`)
 
-### 7.1 `CSXS/manifest.xml`
-* Host target: `<Host Name="PPRO" Version="[22.0,26.9]" />`
-* Runtime: `<RequiredRuntime Name="CSXS" Version="12.0" />` *(or `11.0` minimum with installers patching both `CSXS.11` and `CSXS.12`)*
-* Node.js flags: `<Parameter>--enable-nodejs</Parameter>` and `<Parameter>--mixed-context</Parameter>` so `client/js/backend_mgr.js` can call `child_process.spawn` cleanly.
+### 7.1 `CSXS/manifest.xml` & Frontend Stack
+* **Frontend Tech:** Vanilla HTML/CSS/ES6 JS modules (zero frontend build step, fast iteration inside CEP DevTools).
+* **Host Target:** `<Host Name="PPRO" Version="[23.0,99.9]" />` covering Premiere Pro 2023 through 2026+.
+* **Runtime:** `<RequiredRuntime Name="CSXS" Version="11.0" />` tested on both Premiere 2023 (`CSXS 11`) and Premiere 2026 (`CSXS 12`), splitting into dual manifests only if 2026 rejects `11.0`.
+* **Node.js Flags:** `<Parameter>--enable-nodejs</Parameter>` and `<Parameter>--mixed-context</Parameter>` so `client/js/backend_mgr.js` can call `child_process.spawn` cleanly.
 
 ### 7.2 Panel UI Workflow (`client/`)
 1. **Header Bar:** Connection dot (Backend running + GPU/CPU badge), Settings gear (Gemini API Key + Local Model Download Manager + Default CPL/Loanword preferences).
@@ -322,9 +335,11 @@ Using **Silero VAD (ONNX)** (~2 MB, fast CPU execution, zero PyTorch dependency 
    * Calls `POST /export` to persist edited `.srt` + `.json`, then calls `premiere.jsx`'s `importSrtToTrack(srtPath, rangeStartSec)`.
 
 ### 7.3 ExtendScript `importSrtToTrack(srtPath, startTimeSeconds)`
-* Ensures/creates a dedicated bin named `EthioCaptions` in `app.project.rootItem` (prevents project clutter when re-exporting edited captions).
+* Ensures/creates a dedicated bin named `EthioCaptions` in `app.project.rootItem` (prevents root-bin clutter).
+* Re-exports use versioned `.srt` filenames (`<SequenceName>_<lang>_v1.srt`, `v2.srt`, ...) because ExtendScript cannot delete existing caption tracks; the panel displays a quick toast (*"New caption track added—delete the older track if replacing"*).
 * Imports the `.srt` into the `EthioCaptions` bin via `app.project.importFiles([srtPath], true, ethioBin, false)`.
 * Resolves the imported `ProjectItem`, constructs `var startTime = new Time(); startTime.seconds = startTimeSeconds;`, and invokes `activeSequence.createCaptionTrack(srtItem, startTime)`.
+* A bundled `EthioCaptions_NotoSansEthiopic.prtextstyle` installed into Adobe's `Text Styles` directory lets editors apply `Noto Sans Ethiopic` in one click.
 
 ---
 
@@ -332,20 +347,21 @@ Using **Silero VAD (ONNX)** (~2 MB, fast CPU execution, zero PyTorch dependency 
 
 ### 8.1 Backend Binary Strategy (Solving PyTorch Bloat)
 Shipping raw `torch` + CUDA + `transformers` inside a one-file PyInstaller executable inflates installers to **3–5 GB** and slows cold starts. To keep the installer lean and reliable:
-1. **Separate Weights from Executable:** Never bundle Hugging Face weights inside the installer. Download models on-demand into `<AppData>/EthioCaptions/models/` with a resumable progress bar in the panel.
-2. **Recommended Packaging Track (Evaluate in Phase 5):**
-   * **Primary Track (Lean Runtime):** Use **CTranslate2 (`faster-whisper`)** for `shook-medium-amharic-2k` (pre-converted or converted once) + **ONNX Runtime** for Silero VAD (and test ONNX export for `hohe-asr-amharic`). If `hohe-asr-amharic` exports cleanly to ONNX, the backend needs **zero PyTorch** (~120–200 MB including static `ffmpeg`/`ffprobe`).
-   * **Fallback Track (If PyTorch is required for `hohe-asr-amharic`):** Ship a lightweight CEP + launcher that bootstraps an isolated `uv` / standalone Python environment into `<AppData>/EthioCaptions/venv/` during installation, auto-selecting CUDA wheels only if an NVIDIA GPU is present (or CPU/Apple Silicon wheels otherwise).
+1. **Separate Weights from Executable & Pre-Converted Hosting:** Never bundle Hugging Face weights inside the installer. Download models on-demand into `<AppData>/EthioCaptions/models/` with a resumable progress bar in the panel. If Phase 0 confirms `shook-medium-amharic-2k` converts cleanly to CTranslate2 and `hohe-asr-amharic` exports to ONNX, host pre-converted weights on Hugging Face (with full attribution to `b1n1yam` and `snapwre` under CC-BY-4.0) so end users never need PyTorch just for conversion.
+2. **Primary Track (Lean PyTorch-Free Runtime — Spike in Phase 0):**
+   * Use **CTranslate2 (`faster-whisper`)** for `shook-medium-amharic-2k` + **ONNX Runtime** for Silero VAD and `hohe-asr-amharic`. If all models run PyTorch-free, package via PyInstaller + static `ffmpeg`/`ffprobe` (~150–250 MB total).
+3. **Fallback Track (`uv`-Managed Python 3.12 Venv):**
+   * If `hohe-asr-amharic` does not export cleanly to ONNX in Phase 0, ship a lightweight CEP + installer that bootstraps an isolated `uv` Python 3.12 environment into `<AppData>/EthioCaptions/venv/`, auto-selecting CUDA wheels only if an NVIDIA GPU is present (or CPU/Apple Silicon wheels otherwise).
 
-### 8.2 Bundled Fonts & OS Installers (`installers/`)
-* **`assets/fonts/`:** Bundles `NotoSansEthiopic-Regular.ttf`, `NotoSansEthiopic-Bold.ttf`, and `NotoSans-Regular.ttf` (SIL Open Font License).
+### 8.2 Bundled Fonts, Text Styles & OS Installers (`installers/`)
+* **`assets/fonts/` & `assets/styles/`:** Bundles `NotoSansEthiopic-Regular.ttf`, `NotoSansEthiopic-Bold.ttf`, `NotoSans-Regular.ttf` (SIL OFL), and `EthioCaptions_NotoSansEthiopic.prtextstyle`.
 * **`install_windows.bat`:**
-  1. Sets `PlayerDebugMode = 1` (`REG_SZ`) under both `HKCU\Software\Adobe\CSXS.11` and `HKCU\Software\Adobe\CSXS.12`.
-  2. Installs bundled fonts into Windows Fonts / user font registry.
-  3. Copies `premiere-cep/` + packaged backend binary + `ffmpeg`/`ffprobe` into `%APPDATA%\Adobe\CEP\extensions\EthioCaptions\` (user-level, avoiding unnecessary UAC friction where possible, or global Program Files Common Files).
+  1. Sets `PlayerDebugMode = 1` (`REG_SZ`) under `HKCU\Software\Adobe\CSXS.11`, `CSXS.12`, and `CSXS.13`.
+  2. Installs bundled fonts into Windows Fonts / user font registry and copies `EthioCaptions_NotoSansEthiopic.prtextstyle` into `%USERPROFILE%\Documents\Adobe\Common\Assets\Text Styles\`.
+  3. Copies `premiere-cep/` + packaged backend binary + `ffmpeg`/`ffprobe` into `%APPDATA%\Adobe\CEP\extensions\EthioCaptions\`.
 * **`install_mac.command`:**
-  1. Runs `defaults write com.adobe.CSXS.11 PlayerDebugMode 1` and `defaults write com.adobe.CSXS.12 PlayerDebugMode 1`, followed by `killall cfprefsd`.
-  2. Copies `.ttf` fonts to `~/Library/Fonts/`.
+  1. Runs `defaults write` for `PlayerDebugMode 1` across `com.adobe.CSXS.11`, `.12`, and `.13`, followed by `killall cfprefsd`.
+  2. Copies `.ttf` fonts to `~/Library/Fonts/` and `.prtextstyle` to `~/Documents/Adobe/Common/Assets/Text Styles/`.
   3. Copies extension + universal/arm64 backend binary + `ffmpeg` to `~/Library/Application Support/Adobe/CEP/extensions/EthioCaptions/` and strips quarantine (`xattr -dr com.apple.quarantine`).
 
 ---
@@ -354,10 +370,11 @@ Shipping raw `torch` + CUDA + `transformers` inside a one-file PyInstaller execu
 
 ### Phase 0: Environment & Model Feasibility Spike
 * **Tasks:**
-  1. Initialize repo layout, Python `pyproject.toml`, linting (`ruff`), and test runner (`pytest`).
-  2. Run a quick verification script outside the plugin to benchmark `b1n1yam/shook-medium-amharic-2k` (including CTranslate2 conversion test) and `snapwre/hohe-asr-amharic` (including ONNX export feasibility test) on 30s and 5m Amharic test clips.
-  3. Verify `gemini-2.5-flash` structured output quality on Amharic, Tigrinya, and Afaan Oromoo sample clips.
-* **Exit Criteria:** Confirmed runtime choices (CTranslate2 vs Transformers; ONNX vs PyTorch) and confirmed sample audio fixtures in `backend/tests/fixtures/`.
+  1. Create `.gitignore`, move the 3 user-supplied `.mp4` test clips into git-ignored `samples/`, and extract 16 kHz mono WAV fixtures via `ffmpeg`.
+  2. Scaffold `backend/` pinned to **Python 3.12** via `uv` (`pyproject.toml`, `.python-version`, `ruff`, `pytest`).
+  3. Run `backend/scripts/phase0_spike.py` to benchmark Silero VAD ONNX, `b1n1yam/shook-medium-amharic-2k` (including `ct2-transformers-converter` + `faster-whisper` GPU/word-timestamp check), and `snapwre/hohe-asr-amharic` (CPU CTC + ONNX export feasibility) on `samples/amharic_16k.wav`.
+  4. Verify `gemini-3.5-flash-lite` structured output quality on Amharic, Tigrinya, and Afaan Oromoo sample clips when a test `GEMINI_API_KEY` is supplied.
+* **Exit Criteria:** Confirmed runtime & packaging track (PyTorch-free CT2+ONNX vs. `uv`-venv fallback) and verified 16 kHz test WAV fixtures in `samples/`.
 
 ### Phase 1: Core Schemas, FFmpeg Audio Builder & VAD
 * **Tasks:**
