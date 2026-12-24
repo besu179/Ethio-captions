@@ -49,8 +49,10 @@ set "EXT_SRC=%SCRIPT_DIR%premiere-cep"
 if not exist "%EXT_SRC%" set "EXT_SRC=%SCRIPT_DIR%..\plugins\premiere-cep"
 
 if exist "%EXT_DEST%" (
-    rmdir /S /Q "%EXT_DEST%" 2>nul
-    del /F /Q "%EXT_DEST%" 2>nul
+    REM Remove junction/symlink cleanly first without touching target files
+    rmdir "%EXT_DEST%" 2>nul
+    if exist "%EXT_DEST%" rmdir /S /Q "%EXT_DEST%" 2>nul
+    if exist "%EXT_DEST%" del /F /Q "%EXT_DEST%" 2>nul
 )
 
 if /I "%~1"=="--dev" (

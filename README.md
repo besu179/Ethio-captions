@@ -92,14 +92,3 @@ See [docs/QA_MATRIX.md](docs/QA_MATRIX.md) for the manual Premiere Pro 2023/2026
 * **v1.1:** Adobe After Effects adapter (`TranscriptDocument.json` → animated text layers using `words[]`)
 * **v1.2:** DaVinci Resolve Python bridge (`DaVinciResolveScript`)
 * **v1.3:** CapCut Desktop bridge + optional offline Meta MMS weights for Tigrinya (`tir`) & Afaan Oromoo (`orm`)
-
----
-
-## ስለ EthioCaptions በአማርኛ
-
-**EthioCaptions** በ **Adobe Premiere Pro (2023–2026)** ውስጥ በቀጥታ የ**አማርኛ**፣ **ትግርኛ** እና **አፋን ኦሮሞ** ድምፅን ወደ ፅሁፍ (subtitle/caption) የሚቀይር ነፃ እና ክፍት-ምንጭ (MIT) ፕለጊን ነው።
-
-* **አማርኛ (ያለ ኢንተርኔት / Offline):** በ GPU (`shook-medium-amharic-2k`) ወይም በ CPU (`hohe-asr-amharic`) ያለ ምንም ክፍያ እና ያለ ኢንተርኔት ይሰራል።
-* **ትግርኛ፣ አፋን ኦሮሞ እና Auto-Detect (Online):** የራስዎን የ Google AI Studio (Gemini) API ቁልፍ በ Settings (`⚙`) ውስጥ በማስገባት ይጠቀሙ። ቁልፉ በኮምፒውተርዎ Credential Manager ውስጥ በደህንነት ይቀመጣል።
-* **የፊደል አቀማመጥ:** የመጣው `.srt` በ UTF-8 BOM ስለሚቀመጥ አማርኛ እና ትግርኛ አይበላሹም። በ Premiere Pro ውስጥ ፊደሉ በትክክል እንዲታይ የ Caption Track ፎንቱን ወደ **Noto Sans Ethiopic** ይቀይሩ።
-* **ቀላል ጭነት (Windows):** `installers\install_windows.bat` ን ሁለቴ ጠቅ ያድርጉ፣ Premiere Pro ን ዘግተው ይክፈቱ፣ ከዚያ **Window → Extensions → EthioCaptions** ይክፈቱ።
