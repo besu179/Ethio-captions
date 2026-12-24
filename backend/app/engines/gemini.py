@@ -129,7 +129,8 @@ def _is_transient_gemini_error(exc: Exception) -> bool:
     if code in (429, 500, 502, 503, 504):
         return True
     msg = str(exc).upper()
-    return any(tok in msg for tok in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "DEADLINE"))
+    transient_tokens = ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "DEADLINE")
+    return any(tok in msg for tok in transient_tokens)
 
 
 class GeminiTranscriber(BaseTranscriber):

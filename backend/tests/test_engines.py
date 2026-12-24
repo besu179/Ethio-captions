@@ -152,6 +152,47 @@ def test_gemini_default_chunk_window_is_tight() -> None:
     assert engine.overlap_s == 6.0
 
 
+def test_gemini_retries_transient_503_and_succeeds(tmp_path: Path) -> None:
+    wav = _make_wav(tmp_path / "retry.wav", duration_s=4.0)
+    attempts = 0
+    progress_msgs: list[str] = []
+
+    class FakeFiles:
+        def upload(self, file):
+            return SimpleNamespace(name="files/retry_1")
+
+        def delete(self, name):
+            pass
+
+    class FakeModelsFlaky:
+        def generate_content(self, model, contents, config):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RuntimeError("503 UNAVAILABLE: temporary spike")
+            payload = config.response_schema(
+                detected_language="ti",
+                segments=[{"start_sec": 0.2, "end_sec": 1.5, "text": "ሰላም"}],
+            )
+            return SimpleNamespace(parsed=payload, text="")
+
+    engine = GeminiTranscriber(
+        api_key="dummy",
+        client=SimpleNamespace(files=FakeFiles(), models=FakeModelsFlaky()),
+        max_retries=2,
+        retry_base_delay_s=0.0,
+    )
+    segs = engine.transcribe(
+        wav,
+        TranscriptionOptions(language="ti"),
+        on_progress=lambda msg, _c, _t: progress_msgs.append(msg),
+        chunks=[AudioChunk(index=0, start=0.0, end=4.0)],
+    )
+    assert attempts == 2
+    assert len(segs) == 1
+    assert any("retrying" in m for m in progress_msgs)
+
+
 def test_gemini_cleans_up_uploaded_files_on_success_and_error(tmp_path: Path) -> None:
     wav = _make_wav(tmp_path / "om.wav", duration_s=10.0)
     deleted: list[str] = []
