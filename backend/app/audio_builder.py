@@ -35,7 +35,7 @@ class AudioProbeInfo:
 
 
 def find_binary(name: str, explicit: str | None = None) -> str:
-    """Resolve an FFmpeg/FFprobe executable path or raise AudioBuildError."""
+    """Resolve an FFmpeg/FFprobe executable path (explicit -> bundled -> PATH)."""
     if explicit:
         explicit_path = Path(explicit)
         if explicit_path.exists():
@@ -44,6 +44,18 @@ def find_binary(name: str, explicit: str | None = None) -> str:
         if found:
             return found
         raise AudioBuildError(f"Configured binary not found: {explicit}")
+
+    import sys
+
+    ext = ".exe" if sys.platform == "win32" else ""
+    bundled_candidates = [
+        Path(sys.executable).resolve().parent / "bin" / f"{name}{ext}",
+        Path(sys.executable).resolve().parent / f"{name}{ext}",
+        Path(__file__).resolve().parents[1] / "bin" / f"{name}{ext}",
+    ]
+    for cand in bundled_candidates:
+        if cand.exists() and cand.is_file():
+            return str(cand)
 
     found = shutil.which(name)
     if found:
