@@ -18,7 +18,11 @@ from app.schemas import CaptionSegment, TranscriptDocument, WordTiming
 
 
 def test_ethiopic_punctuation_default_strips_only_trailing_period() -> None:
-    text = "ዛሬ ስለ ቴክኖሎጂ፣ እና ስለ ቪዲዮ ኤዲቲንግ እንወያያለን።"
+    text = "[AMH]ዛሬ ስለ ቴክኖሎጂ፣ እና ስለ ቪዲዮ ኤዲቲንግ እንወያያለን።"
+    from app.formatter import normalize_text
+
+    assert normalize_text(text) == "ዛሬ ስለ ቴክኖሎጂ፣ እና ስለ ቪዲዮ ኤዲቲንግ እንወያያለን።"
+    text = normalize_text(text)
     assert apply_ethiopic_punctuation(text, strip_trailing_period=True) == (
         "ዛሬ ስለ ቴክኖሎጂ፣ እና ስለ ቪዲዮ ኤዲቲንግ እንወያያለን"
     )

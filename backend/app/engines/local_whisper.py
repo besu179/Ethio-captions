@@ -67,6 +67,7 @@ class LocalWhisperTranscriber(BaseTranscriber):
                 f"CTranslate2 Whisper model not found at {self.model_dir}. "
                 "Download it from the Model Manager first."
             )
+        register_cuda_dlls()
         device, compute_type = self._resolve_device()
         from faster_whisper import WhisperModel
 

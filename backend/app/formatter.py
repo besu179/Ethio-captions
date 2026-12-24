@@ -13,13 +13,15 @@ DEFAULT_ETHIOPIC_CPL = 36
 DEFAULT_QUBEE_CPL = 42
 _ETHIOPIC_BREAK_CHARS = ("።", "፣", "፤", "፡")
 _ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff]")
+_LANG_TAG_RE = re.compile(r"(?:^|\s)\[[A-Z]{2,5}\]\s*")
 _MULTISPACE_RE = re.compile(r"\s+")
 
 
 def normalize_text(text: str) -> str:
-    """Apply NFC Unicode normalization and collapse invisible/extra whitespace."""
+    """Apply NFC normalization, strip invisible chars & CTC language tags like [AMH]."""
     cleaned = unicodedata.normalize("NFC", text)
     cleaned = _ZERO_WIDTH_RE.sub("", cleaned)
+    cleaned = _LANG_TAG_RE.sub(" ", cleaned)
     cleaned = _MULTISPACE_RE.sub(" ", cleaned).strip()
     return cleaned
 
