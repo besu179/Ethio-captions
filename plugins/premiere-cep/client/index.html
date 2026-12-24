@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EthioCaptions</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="panel-shell">
+    <!-- Header -->
+    <header class="panel-header">
+      <div class="brand">
+        <span class="status-dot dot-warn" id="status-dot"></span>
+        <h1>EthioCaptions</h1>
+        <span class="badge" id="gpu-badge">…</span>
+      </div>
+      <div class="header-actions">
+        <span class="status-text" id="status-text">Starting…</span>
+        <button type="button" class="icon-btn" id="settings-toggle-btn" title="Settings &amp; Models">⚙</button>
+      </div>
+    </header>
+
+    <!-- Persistent Error Banner -->
+    <div id="error-banner" class="error-banner hidden" role="alert">
+      <div class="error-banner-head">
+        <span id="error-banner-msg"></span>
+        <button type="button" class="icon-btn error-close-btn" id="error-dismiss-btn" title="Dismiss">×</button>
+      </div>
+      <div id="error-banner-actions" class="error-banner-actions">
+        <button type="button" class="btn-link" id="error-copy-btn">Copy details</button>
+      </div>
+    </div>
+
+    <!-- Settings & Model Manager Drawer -->
+    <section class="drawer hidden" id="settings-drawer">
+      <div class="drawer-section">
+        <label class="field-label" for="api-key-input">
+          Gemini API Key (BYOK) <span class="muted" id="api-key-status">Checking…</span>
+        </label>
+        <div class="inline-row">
+          <input id="api-key-input" type="password" placeholder="Paste Google AI Studio key" />
+          <button type="button" class="mini-btn" id="save-settings-btn">Save Key</button>
+          <button type="button" class="mini-btn danger" id="clear-key-btn">Clear</button>
+        </div>
+      </div>
+
+      <div class="drawer-section checkbox-group">
+        <label class="check-row">
+          <input type="checkbox" id="opt-loanwords" checked />
+          <span>Keep English loanwords in Latin script (Gemini)</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="opt-strip-period" checked />
+          <span>Modern punctuation (strip trailing ። per cue)</span>
+        </label>
+      </div>
+
+      <div class="drawer-section">
+        <div class="field-label">Local Amharic Models</div>
+        <div id="models-list" class="models-list"></div>
+      </div>
+    </section>
+
+    <!-- Controls -->
+    <section class="controls">
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="lang-select">Language</label>
+          <select id="lang-select">
+            <option value="am">Amharic (አማርኛ)</option>
+            <option value="ti">Tigrinya (ትግርኛ)</option>
+            <option value="om">Afaan Oromoo</option>
+            <option value="auto">Auto-Detect</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="engine-mode">Engine</label>
+          <select id="engine-mode">
+            <option value="auto_local">Local Offline (am)</option>
+            <option value="gemini">Online Gemini (BYOK)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="nudge hidden" id="engine-nudge">
+        <span>Tigrinya, Afaan Oromoo, and Auto-Detect require Online Gemini mode.</span>
+        <button type="button" class="btn-link" id="switch-online-btn">Switch</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="range-select">
+            Range
+            <span class="range-hint muted" id="range-hint"></span>
+          </label>
+          <select id="range-select">
+            <option value="entire">Entire Sequence</option>
+            <option value="in_out">In / Out Points</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="track-select">
+            Audio Source
+            <button type="button" class="btn-link inline-link" id="refresh-tracks-btn" title="Refresh Premiere tracks">↻</button>
+          </label>
+          <select id="track-select">
+            <option value="all_unmuted">All Unmuted Tracks</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="no-seq-banner" class="hint-banner hidden">
+        Open a sequence in Premiere Pro to transcribe directly from the timeline, or use <strong>WAV/MP3</strong>.
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="btn btn-primary" id="generate-btn">Generate Captions</button>
+        <button type="button" class="btn btn-secondary" id="external-btn" title="Transcribe an exported WAV or MP3">WAV/MP3</button>
+        <input type="file" id="external-file-input" accept=".wav,.mp3,.m4a,.flac,.aac,.mp4,.mov" hidden />
+      </div>
+    </section>
+
+    <!-- Inline Overwrite Confirmation -->
+    <section id="confirm-bar" class="confirm-bar hidden">
+      <span>You have edited captions. Replace them with a new run?</span>
+      <div class="confirm-actions">
+        <button type="button" class="mini-btn" id="confirm-cancel-btn">Keep Edits</button>
+        <button type="button" class="mini-btn danger" id="confirm-replace-btn">Replace</button>
+      </div>
+    </section>
+
+    <!-- Preflight Blockers / Warnings -->
+    <section id="preflight-box" class="hidden"></section>
+
+    <!-- Progress Bar -->
+    <section id="progress-wrap" class="progress-wrap hidden">
+      <div class="progress-row">
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <button type="button" class="mini-btn danger hidden" id="cancel-job-btn">Cancel</button>
+      </div>
+      <div class="progress-label" id="progress-label"></div>
+    </section>
+
+    <!-- Dismissible Ethiopic Font Reminder -->
+    <div id="font-hint" class="font-hint">
+      <span>Tip: Select <strong>Noto Sans Ethiopic</strong> in Premiere’s Caption track style so Fidäl renders cleanly.</span>
+      <button type="button" class="icon-btn hint-close-btn" id="font-hint-dismiss-btn" title="Dismiss tip">×</button>
+    </div>
+
+    <!-- Find & Replace Bar -->
+    <div id="find-bar" class="find-bar hidden">
+      <input type="text" id="find-input" placeholder="Find…" aria-label="Find text in captions" />
+      <input type="text" id="replace-input" placeholder="Replace…" aria-label="Replace text in captions" />
+      <button type="button" class="mini-btn" id="replace-all-btn">Replace All</button>
+    </div>
+
+    <!-- Inline Editable Caption Table -->
+    <main class="editor-scroll" id="editor-list"></main>
+
+    <!-- Sticky Footer -->
+    <footer class="panel-footer">
+      <button type="button" class="btn btn-primary full-width" id="add-timeline-btn" disabled>
+        Add to Timeline
+      </button>
+    </footer>
+
+    <!-- Auto-dismissing Info/Success Toast -->
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+
+  <script src="./lib/cs_bridge.js"></script>
+  <script src="./js/backend_mgr.js"></script>
+  <script src="./js/preflight_ui.js"></script>
+  <script src="./js/editor_ui.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>
