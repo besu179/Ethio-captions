@@ -1,6 +1,6 @@
 # EthioCaptions — End-to-End Project Blueprint
 
-> **Status:** Phase 0 — Architecture & Design Decisions Locked (Rounds 1 & 2 Complete)  
+> **Status:** v1.0 Implementation Complete — Ready for Manual QA & Release ([docs/QA_MATRIX.md](docs/QA_MATRIX.md))  
 > **Scope:** v1.0 Adobe Premiere Pro 2023–2026 Plugin (with shared backend ready for v1.1 After Effects, v1.2 DaVinci Resolve, v1.3 CapCut Desktop)  
 > **Languages:** Amharic (`am` / አማርኛ), Tigrinya (`ti` / ትግርኛ), Afaan Oromoo (`om`), and Auto-Detect (`auto`)  
 > **License Target:** MIT (Open Source; attribution preserved for CC-BY-4.0 model derivatives)
