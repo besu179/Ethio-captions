@@ -28,6 +28,7 @@ from app.engines import (
     GeminiTranscriber,
     LocalCtcTranscriber,
     LocalWhisperTranscriber,
+    TranscriptionCancelledError,
     TranscriptionOptions,
 )
 from app.formatter import format_segments, write_json, write_srt, write_vtt
@@ -49,7 +50,7 @@ class TranscriptionJob:
     """In-memory state for a running transcription job streamed via SSE."""
 
     job_id: str
-    status: Literal["queued", "running", "done", "error"] = "queued"
+    status: Literal["queued", "running", "done", "error", "cancelled"] = "queued"
     stage: str = "queued"
     percent: int = 0
     message: str = "Queued"
@@ -57,7 +58,19 @@ class TranscriptionJob:
     blockers: list[TimelineIssue] = field(default_factory=list)
     result: TranscriptDocument | None = None
     error: str | None = None
+    error_detail: str | None = None
+    cancel_requested: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def is_cancelled(self) -> bool:
+        with self._lock:
+            return self.cancel_requested
+
+    def request_cancel(self) -> None:
+        with self._lock:
+            self.cancel_requested = True
+            if self.status in ("queued", "running"):
+                self.message = "Cancelling…"
 
     def snapshot(self) -> dict[str, object]:
         with self._lock:
@@ -71,12 +84,13 @@ class TranscriptionJob:
                 "blockers": [b.model_dump() for b in self.blockers],
                 "result": self.result.model_dump() if self.result else None,
                 "error": self.error,
+                "error_detail": self.error_detail,
             }
 
     def update(
         self,
         *,
-        status: Literal["queued", "running", "done", "error"] | None = None,
+        status: Literal["queued", "running", "done", "error", "cancelled"] | None = None,
         stage: str | None = None,
         percent: int | None = None,
         message: str | None = None,
@@ -84,6 +98,7 @@ class TranscriptionJob:
         blockers: list[TimelineIssue] | None = None,
         result: TranscriptDocument | None = None,
         error: str | None = None,
+        error_detail: str | None = None,
     ) -> None:
         with self._lock:
             if status is not None:
@@ -102,6 +117,31 @@ class TranscriptionJob:
                 self.result = result
             if error is not None:
                 self.error = error
+            if error_detail is not None:
+                self.error_detail = error_detail
+
+
+def humanize_backend_error(exc: Exception) -> str:
+    """Convert raw SDK/runtime exceptions into clear, editor-friendly messages."""
+    raw = str(exc)
+    upper = raw.upper()
+    if "API_KEY_INVALID" in upper or "API KEY NOT VALID" in upper:
+        return "Your Gemini API key appears invalid. Open Settings (⚙) and update your key."
+    if "GEMINI API KEY IS NOT CONFIGURED" in upper:
+        return "No Gemini API key saved yet. Open Settings (⚙) to add your Google AI Studio key."
+    if "503" in upper or "UNAVAILABLE" in upper:
+        return "Gemini servers are temporarily busy. Wait a moment and try again."
+    if "429" in upper or "RESOURCE_EXHAUSTED" in upper:
+        return "Gemini rate limit reached. Wait a minute or try a shorter clip."
+    if "404" in upper and "MODEL" in upper:
+        return "The configured Gemini model was not found. Check Settings (⚙) or update the plugin."
+    if isinstance(exc, FileNotFoundError) or "NOT INSTALLED YET" in upper:
+        return "The selected local model is not downloaded yet. Open Settings (⚙) to download it."
+    if "CUBLAS64" in upper or "CUDA" in upper:
+        return "GPU acceleration could not initialize. Try switching or updating NVIDIA drivers."
+    if "GETADDRINFO FAILED" in upper or "CONNECTERROR" in upper:
+        return "Could not connect to the internet. Check your connection for Online Gemini mode."
+    return raw or type(exc).__name__
 
 
 class SettingsResponse(BaseModel):
@@ -372,9 +412,12 @@ def create_app(
                         keep_english_loanwords=req.keep_english_loanwords,
                         strip_trailing_ethiopic_period=req.strip_trailing_ethiopic_period,
                         sample_rate=build_res.sample_rate,
+                        is_cancelled=job.is_cancelled,
                     ),
                     on_progress=_on_progress,
                 )
+                if job.is_cancelled():
+                    raise TranscriptionCancelledError("Transcription cancelled by user.")
 
                 job.update(stage="formatting", percent=92, message="Formatting captions...")
                 detected_lang = getattr(transcriber, "last_detected_language", None)
@@ -403,6 +446,13 @@ def create_app(
                     message=f"Done ({len(formatted)} captions)",
                     result=doc,
                 )
+        except TranscriptionCancelledError:
+            job.update(
+                status="cancelled",
+                stage="cancelled",
+                percent=0,
+                message="Transcription cancelled.",
+            )
         except AudioBuildError as exc:
             job.update(
                 status="error",
@@ -411,14 +461,17 @@ def create_app(
                 message=str(exc),
                 blockers=exc.blockers,
                 error=str(exc),
+                error_detail=str(exc),
             )
         except Exception as exc:
+            friendly = humanize_backend_error(exc)
             job.update(
                 status="error",
                 stage="error",
                 percent=100,
-                message="Transcription failed",
-                error=str(exc),
+                message=friendly,
+                error=friendly,
+                error_detail=f"{type(exc).__name__}: {exc}",
             )
 
     @app.post("/transcribe")
@@ -450,6 +503,15 @@ def create_app(
         thread.start()
         return {"job_id": job.job_id, "engine": engine_name, "status": "queued"}
 
+    @app.post("/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str) -> dict[str, object]:
+        with jobs_lock:
+            job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Transcription job not found")
+        job.request_cancel()
+        return {"job_id": job_id, "status": "cancelling"}
+
     @app.get("/jobs/{job_id}/events")
     async def job_events(job_id: str) -> StreamingResponse:
         with jobs_lock:
@@ -465,7 +527,7 @@ def create_app(
                 if encoded != last_sent:
                     yield encoded
                     last_sent = encoded
-                if snap["status"] in ("done", "error"):
+                if snap["status"] in ("done", "error", "cancelled"):
                     return
                 await asyncio.sleep(0.15)
 

@@ -21,6 +21,17 @@
       </div>
     </header>
 
+    <!-- Persistent Error Banner -->
+    <div id="error-banner" class="error-banner hidden" role="alert">
+      <div class="error-banner-head">
+        <span id="error-banner-msg"></span>
+        <button type="button" class="icon-btn error-close-btn" id="error-dismiss-btn" title="Dismiss">×</button>
+      </div>
+      <div id="error-banner-actions" class="error-banner-actions">
+        <button type="button" class="btn-link" id="error-copy-btn">Copy details</button>
+      </div>
+    </div>
+
     <!-- Settings & Model Manager Drawer -->
     <section class="drawer hidden" id="settings-drawer">
       <div class="drawer-section">
@@ -29,7 +40,7 @@
         </label>
         <div class="inline-row">
           <input id="api-key-input" type="password" placeholder="Paste Google AI Studio key" />
-          <button type="button" class="mini-btn" id="save-settings-btn">Save</button>
+          <button type="button" class="mini-btn" id="save-settings-btn">Save Key</button>
           <button type="button" class="mini-btn danger" id="clear-key-btn">Clear</button>
         </div>
       </div>
@@ -79,7 +90,10 @@
 
       <div class="grid-2">
         <div class="field">
-          <label class="field-label" for="range-select">Range</label>
+          <label class="field-label" for="range-select">
+            Range
+            <span class="range-hint muted" id="range-hint"></span>
+          </label>
           <select id="range-select">
             <option value="entire">Entire Sequence</option>
             <option value="in_out">In / Out Points</option>
@@ -96,10 +110,23 @@
         </div>
       </div>
 
+      <div id="no-seq-banner" class="hint-banner hidden">
+        Open a sequence in Premiere Pro to transcribe directly from the timeline, or use <strong>WAV/MP3</strong>.
+      </div>
+
       <div class="action-row">
         <button type="button" class="btn btn-primary" id="generate-btn">Generate Captions</button>
         <button type="button" class="btn btn-secondary" id="external-btn" title="Transcribe an exported WAV or MP3">WAV/MP3</button>
         <input type="file" id="external-file-input" accept=".wav,.mp3,.m4a,.flac,.aac,.mp4,.mov" hidden />
+      </div>
+    </section>
+
+    <!-- Inline Overwrite Confirmation -->
+    <section id="confirm-bar" class="confirm-bar hidden">
+      <span>You have edited captions. Replace them with a new run?</span>
+      <div class="confirm-actions">
+        <button type="button" class="mini-btn" id="confirm-cancel-btn">Keep Edits</button>
+        <button type="button" class="mini-btn danger" id="confirm-replace-btn">Replace</button>
       </div>
     </section>
 
@@ -108,16 +135,26 @@
 
     <!-- Progress Bar -->
     <section id="progress-wrap" class="progress-wrap hidden">
-      <div class="progress-track">
-        <div class="progress-fill" id="progress-fill"></div>
+      <div class="progress-row">
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <button type="button" class="mini-btn danger hidden" id="cancel-job-btn">Cancel</button>
       </div>
       <div class="progress-label" id="progress-label"></div>
     </section>
 
-    <!-- Ethiopic Font Reminder -->
+    <!-- Dismissible Ethiopic Font Reminder -->
     <div id="font-hint" class="font-hint">
-      Tip: In Premiere Captions style, choose <strong>Noto Sans Ethiopic</strong> (or the installed
-      <code>EthioCaptions_NotoSansEthiopic</code> text style) to render Fidäl cleanly.
+      <span>Tip: Select <strong>Noto Sans Ethiopic</strong> in Premiere’s Caption track style so Fidäl renders cleanly.</span>
+      <button type="button" class="icon-btn hint-close-btn" id="font-hint-dismiss-btn" title="Dismiss tip">×</button>
+    </div>
+
+    <!-- Find & Replace Bar -->
+    <div id="find-bar" class="find-bar hidden">
+      <input type="text" id="find-input" placeholder="Find…" aria-label="Find text in captions" />
+      <input type="text" id="replace-input" placeholder="Replace…" aria-label="Replace text in captions" />
+      <button type="button" class="mini-btn" id="replace-all-btn">Replace All</button>
     </div>
 
     <!-- Inline Editable Caption Table -->
@@ -130,7 +167,7 @@
       </button>
     </footer>
 
-    <!-- Toast -->
+    <!-- Auto-dismissing Info/Success Toast -->
     <div id="toast" class="toast hidden" role="status"></div>
   </div>
 

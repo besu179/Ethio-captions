@@ -11,7 +11,12 @@ from typing import Any, Literal
 import soundfile as sf
 from pydantic import BaseModel, Field
 
-from app.engines.base import BaseTranscriber, ProgressCallback, TranscriptionOptions
+from app.engines.base import (
+    BaseTranscriber,
+    ProgressCallback,
+    TranscriptionCancelledError,
+    TranscriptionOptions,
+)
 from app.schemas import CaptionSegment
 from app.vad import AudioChunk, plan_online_chunks, stitch_chunk_segments
 
@@ -213,6 +218,8 @@ class GeminiTranscriber(BaseTranscriber):
         with tempfile.TemporaryDirectory(prefix="ethio_gemini_") as tmp_dir:
             tmp_root = Path(tmp_dir)
             for idx, ch in enumerate(planned, start=1):
+                if options.is_cancelled and options.is_cancelled():
+                    raise TranscriptionCancelledError("Transcription cancelled by user.")
                 if on_progress:
                     on_progress(f"transcribing chunk {idx}/{total}", idx, total)
 
@@ -257,7 +264,15 @@ class GeminiTranscriber(BaseTranscriber):
                                     idx,
                                     total,
                                 )
-                            time.sleep(delay_s)
+                            slept = 0.0
+                            while slept < delay_s:
+                                if options.is_cancelled and options.is_cancelled():
+                                    raise TranscriptionCancelledError(
+                                        "Transcription cancelled by user."
+                                    ) from None
+                                step = min(0.25, delay_s - slept)
+                                time.sleep(step)
+                                slept += step
 
                     assert response is not None
                     parsed = response.parsed

@@ -1,7 +1,7 @@
 /**
  * Inline caption editor supporting text edits, start/end timestamp edits,
- * playhead seek, split cue, merge with next cue, and delete cue.
- * Classic script (no ES modules) for CEP 11/12 file:// compatibility.
+ * per-line CPL indicator, duration badge, Find & Replace, playhead seek,
+ * split cue (disabled on 1-word cues), merge with next cue, and delete cue.
  */
 (function (global) {
   function escapeHtml(text) {
@@ -40,6 +40,42 @@
     return isFinite(num) ? Math.max(0, num) : fallback;
   }
 
+  function wordCount(text) {
+    var words = String(text || "").trim().split(/\s+/).filter(Boolean);
+    return words.length;
+  }
+
+  function maxLineLen(text, lines) {
+    if (lines && lines.length) {
+      var best = 0;
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].length > best) best = lines[i].length;
+      }
+      return best;
+    }
+    var parts = String(text || "").split(/\r?\n/);
+    if (parts.length > 1) {
+      var m = 0;
+      for (var j = 0; j < parts.length; j++) {
+        if (parts[j].length > m) m = parts[j].length;
+      }
+      return m;
+    }
+    // Single-line estimate assuming natural 2-line wrap balance
+    return Math.ceil(String(text || "").length / 2);
+  }
+
+  function cplClass(len, limit) {
+    if (len > limit + 6) return "pill-danger";
+    if (len > limit) return "pill-warn";
+    return "pill-ok";
+  }
+
+  function durationClass(dur) {
+    if (dur < 0.9 || dur > 6.5) return "pill-warn";
+    return "pill-muted";
+  }
+
   function CaptionEditor(container, options) {
     options = options || {};
     this.container = container;
@@ -47,9 +83,25 @@
     this.onChange = options.onChange || function () {};
     this.segments = [];
     this.originSec = 0;
+    this.cplLimit = 36;
+    this.dirty = false;
   }
 
-  CaptionEditor.prototype.setSegments = function (segments, originSec) {
+  CaptionEditor.prototype.setLanguage = function (language) {
+    this.cplLimit = language === "am" || language === "ti" ? 36 : 42;
+    if (this.segments.length) {
+      this.render();
+    }
+  };
+
+  CaptionEditor.prototype.hasUserEdits = function () {
+    return this.dirty;
+  };
+
+  CaptionEditor.prototype.setSegments = function (segments, originSec, language) {
+    if (language) {
+      this.cplLimit = language === "am" || language === "ti" ? 36 : 42;
+    }
     this.segments = (segments || []).map(function (seg, i) {
       return {
         id: i + 1,
@@ -62,6 +114,7 @@
       };
     });
     this.originSec = Number(originSec) || 0;
+    this.dirty = false;
     this.render();
     this.onChange(this.segments);
   };
@@ -78,6 +131,26 @@
         words: s.words,
       };
     });
+  };
+
+  CaptionEditor.prototype.replaceAll = function (findText, replaceText) {
+    if (!findText) return 0;
+    var count = 0;
+    for (var i = 0; i < this.segments.length; i++) {
+      var seg = this.segments[i];
+      if (seg.text.indexOf(findText) !== -1) {
+        var parts = seg.text.split(findText);
+        count += parts.length - 1;
+        seg.text = parts.join(replaceText);
+        seg.lines = [];
+      }
+    }
+    if (count > 0) {
+      this.dirty = true;
+      this.render();
+      this.onChange(this.segments);
+    }
+    return count;
   };
 
   CaptionEditor.prototype._splitAt = function (index) {
@@ -106,6 +179,7 @@
       words: [],
     };
     this.segments.splice(index, 1, left, right);
+    this.dirty = true;
     this._reindexAndRender();
   };
 
@@ -123,11 +197,13 @@
       words: (curr.words || []).concat(next.words || []),
     };
     this.segments.splice(index, 2, merged);
+    this.dirty = true;
     this._reindexAndRender();
   };
 
   CaptionEditor.prototype._deleteAt = function (index) {
     this.segments.splice(index, 1);
+    this.dirty = true;
     this._reindexAndRender();
   };
 
@@ -150,6 +226,10 @@
     self.container.innerHTML = self.segments
       .map(function (seg, idx) {
         var canMerge = idx < self.segments.length - 1;
+        var canSplit = wordCount(seg.text) >= 2;
+        var dur = Math.max(0, seg.end - seg.start);
+        var lineLen = maxLineLen(seg.text, seg.lines);
+        var durLabel = dur.toFixed(1) + "s";
         return (
           '<div class="cue-row" data-cue-idx="' + idx + '">' +
           '<div class="cue-meta">' +
@@ -157,14 +237,16 @@
           '<input class="time-input" data-field="start" value="' + fmtSec(seg.start) + '" aria-label="Start time" />' +
           '<span class="time-sep">→</span>' +
           '<input class="time-input" data-field="end" value="' + fmtSec(seg.end) + '" aria-label="End time" />' +
+          '<span class="stat-pill ' + durationClass(dur) + '" data-role="dur">' + durLabel + "</span>" +
           '<button type="button" class="icon-btn seek-btn" data-action="seek" title="Jump playhead">▶</button>' +
           "</div>" +
           '<textarea class="cue-text" rows="2" aria-label="Caption text">' + escapeHtml(seg.text) + "</textarea>" +
           '<div class="cue-actions">' +
-          '<button type="button" class="mini-btn" data-action="split">Split</button>' +
+          '<button type="button" class="mini-btn" data-action="split"' + (canSplit ? "" : " disabled") + ">Split</button>" +
           '<button type="button" class="mini-btn" data-action="merge"' + (canMerge ? "" : " disabled") + ">Merge</button>" +
           '<button type="button" class="mini-btn danger" data-action="delete">Delete</button>' +
-          '<span class="char-count">' + seg.text.length + " ch</span>" +
+          '<span class="stat-pill ' + cplClass(lineLen, self.cplLimit) + '" data-role="cpl" title="Estimated chars per line vs target">' +
+          lineLen + "/" + self.cplLimit + " CPL</span>" +
           "</div>" +
           "</div>"
         );
@@ -174,12 +256,19 @@
     self.container.querySelectorAll(".cue-row").forEach(function (row) {
       var idx = Number(row.dataset.cueIdx);
       var textarea = row.querySelector(".cue-text");
-      var charBadge = row.querySelector(".char-count");
+      var cplBadge = row.querySelector('[data-role="cpl"]');
+      var durBadge = row.querySelector('[data-role="dur"]');
+      var splitBtn = row.querySelector('[data-action="split"]');
 
       textarea.addEventListener("input", function () {
-        self.segments[idx].text = textarea.value;
-        self.segments[idx].lines = [];
-        charBadge.textContent = textarea.value.length + " ch";
+        var seg = self.segments[idx];
+        seg.text = textarea.value;
+        seg.lines = [];
+        self.dirty = true;
+        var len = maxLineLen(seg.text, []);
+        cplBadge.className = "stat-pill " + cplClass(len, self.cplLimit);
+        cplBadge.textContent = len + "/" + self.cplLimit + " CPL";
+        splitBtn.disabled = wordCount(seg.text) < 2;
         self.onChange(self.segments);
       });
 
@@ -188,6 +277,10 @@
         seg.start = parseTimeInput(e.target.value, seg.start);
         if (seg.end < seg.start) seg.end = seg.start;
         e.target.value = fmtSec(seg.start);
+        var d = Math.max(0, seg.end - seg.start);
+        durBadge.className = "stat-pill " + durationClass(d);
+        durBadge.textContent = d.toFixed(1) + "s";
+        self.dirty = true;
         self.onChange(self.segments);
       });
 
@@ -195,13 +288,17 @@
         var seg = self.segments[idx];
         seg.end = Math.max(seg.start, parseTimeInput(e.target.value, seg.end));
         e.target.value = fmtSec(seg.end);
+        var d = Math.max(0, seg.end - seg.start);
+        durBadge.className = "stat-pill " + durationClass(d);
+        durBadge.textContent = d.toFixed(1) + "s";
+        self.dirty = true;
         self.onChange(self.segments);
       });
 
       row.querySelector('[data-action="seek"]').addEventListener("click", function () {
         self.onSeek(self.originSec + self.segments[idx].start);
       });
-      row.querySelector('[data-action="split"]').addEventListener("click", function () {
+      splitBtn.addEventListener("click", function () {
         self._splitAt(idx);
       });
       row.querySelector('[data-action="merge"]').addEventListener("click", function () {

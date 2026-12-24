@@ -1,8 +1,28 @@
 /**
- * Renders preflight blocker (hard deny) and warning (proceed with caution) cards.
+ * Renders plain-English preflight blocker (hard deny) and warning cards.
  * Classic script (no ES modules) for CEP 11/12 file:// compatibility.
  */
 (function (global) {
+  var FRIENDLY_TITLES = {
+    NO_ACTIVE_SEQUENCE: "No Sequence Open",
+    INVALID_IN_OUT: "In / Out Range Not Set",
+    EMPTY_TIMELINE: "No Active Audio Found",
+    NESTED_SEQUENCE: "Nested Sequence Detected",
+    MULTICAM_CLIP: "Multicam Clip Detected",
+    SPEED_MODIFIED: "Speed Change Detected",
+    REVERSED_CLIP: "Reversed Audio Detected",
+    OFFLINE_MEDIA: "Offline or Synthetic Media",
+    NO_AUDIO_STREAM: "No Audio Stream",
+    UNSUPPORTED_CODEC: "Unsupported Audio Format",
+    AUDIO_EFFECTS_IGNORED: "Audio Effects Won't Be Applied",
+    OVERLAPPING_TRACKS: "Overlapping Audio Tracks",
+    MULTI_CHANNEL_DOWNMIX: "Multi-Channel Audio Downmix",
+  };
+
+  function friendlyTitle(code) {
+    return FRIENDLY_TITLES[code] || "Timeline Issue";
+  }
+
   function escapeHtml(text) {
     return String(text || "")
       .replace(/&/g, "&amp;")
@@ -23,7 +43,7 @@
       .map(function (b, idx) {
         var meta = [b.track, b.timecode].filter(Boolean).join(" • ");
         var seekBtn =
-          typeof b.seek_sec === "number"
+          typeof b.seek_sec === "number" && b.code !== "NO_ACTIVE_SEQUENCE" && b.code !== "INVALID_IN_OUT"
             ? '<button type="button" class="btn-link" data-seek-idx="' +
               idx +
               '">Jump to ' +
@@ -33,7 +53,7 @@
         return (
           '<div class="issue-item">' +
           '<div class="issue-head">' +
-          '<span class="issue-code">' + escapeHtml(b.code) + "</span>" +
+          '<span class="issue-code">' + escapeHtml(friendlyTitle(b.code)) + "</span>" +
           (meta ? '<span class="issue-meta">' + escapeHtml(meta) + "</span>" : "") +
           "</div>" +
           '<p class="issue-msg">' + escapeHtml(b.message) + "</p>" +
@@ -45,7 +65,7 @@
 
     container.innerHTML =
       '<div class="preflight-card preflight-blocker">' +
-      '<div class="preflight-title">Transcription Blocked (' + blockers.length + ")</div>" +
+      '<div class="preflight-title">Can’t transcribe this selection (' + blockers.length + ")</div>" +
       itemsHtml +
       '<div class="preflight-actions">' +
       '<button type="button" class="btn btn-secondary" id="preflight-external-btn">' +
@@ -86,7 +106,7 @@
         return (
           '<div class="issue-item">' +
           '<div class="issue-head">' +
-          '<span class="issue-code">' + escapeHtml(w.code) + "</span>" +
+          '<span class="issue-code">' + escapeHtml(friendlyTitle(w.code)) + "</span>" +
           (meta ? '<span class="issue-meta">' + escapeHtml(meta) + "</span>" : "") +
           "</div>" +
           '<p class="issue-msg">' + escapeHtml(w.message) + "</p>" +
@@ -98,7 +118,7 @@
 
     container.innerHTML =
       '<div class="preflight-card preflight-warning">' +
-      '<div class="preflight-title">Preflight Warnings (' + warnings.length + ")</div>" +
+      '<div class="preflight-title">Heads up (' + warnings.length + ")</div>" +
       itemsHtml +
       '<div class="preflight-actions">' +
       '<button type="button" class="btn btn-ghost" id="preflight-cancel-btn">Cancel</button>' +
@@ -136,5 +156,6 @@
     clearPreflight: clearPreflight,
     renderBlockers: renderBlockers,
     renderWarnings: renderWarnings,
+    friendlyTitle: friendlyTitle,
   };
 })(window);

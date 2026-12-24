@@ -214,16 +214,51 @@ class ModelManager:
         return job
 
     def _run_download(self, job: DownloadJob, repo_id: str, target_dir: Path) -> None:
+        stop_poll = threading.Event()
+        spec = MODEL_CATALOG.get(job.engine_name)
+        expected_bytes = max(1, (spec.approx_size_mb if spec else 1500) * 1024 * 1024)
+
+        def _dir_bytes() -> int:
+            total = 0
+            if not target_dir.exists():
+                return 0
+            for root, _dirs, files in os.walk(target_dir):
+                for fname in files:
+                    try:
+                        total += (Path(root) / fname).stat().st_size
+                    except OSError:
+                        pass
+            return total
+
+        def _poll_progress() -> None:
+            while not stop_poll.wait(0.5):
+                downloaded = _dir_bytes()
+                mb = downloaded / (1024 * 1024)
+                est_mb = expected_bytes / (1024 * 1024)
+                pct = min(95, max(2, int((downloaded / expected_bytes) * 100)))
+                job.update(
+                    status="downloading",
+                    percent=pct,
+                    message=f"Downloading… {mb:.0f} / ~{est_mb:.0f} MB ({pct}%)",
+                )
+
+        import os
+
+        poller = threading.Thread(target=_poll_progress, daemon=True, name="dl-progress")
         try:
             from huggingface_hub import snapshot_download
 
-            job.update(status="downloading", percent=5, message=f"Fetching {repo_id}...")
+            job.update(status="downloading", percent=2, message=f"Connecting to {repo_id}…")
             target_dir.mkdir(parents=True, exist_ok=True)
+            poller.start()
             snapshot_download(repo_id=repo_id, local_dir=str(target_dir))
+            stop_poll.set()
             job.update(status="done", percent=100, message="Download complete")
         except Exception as exc:
+            stop_poll.set()
             job.update(status="error", message="Download failed", error=str(exc))
         finally:
+            stop_poll.set()
             with self._lock:
                 if self._active_by_engine.get(job.engine_name) == job.job_id:
                     self._active_by_engine.pop(job.engine_name, None)

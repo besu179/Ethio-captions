@@ -557,11 +557,11 @@ function ethio_inspectTimelineAudio(optionsJson) {
             clip_name: "",
             timecode: _formatTimecode(rangeStart),
             seek_sec: Math.round(rangeStart * 1000) / 1000,
-            message: "No active audio clips found in the selected range/track. " +
-                "(tracks=" + diagTracks + ", clips_seen=" + diagClipsSeen +
+            message: "No active audio clips found in the selected range. Unmute a track, select a clip, or switch Range to Entire Sequence.",
+            detail: "tracks=" + diagTracks + ", clips_seen=" + diagClipsSeen +
                 ", muted_tracks=" + diagMutedTracks + ", disabled=" + diagDisabledClips +
                 ", bad_bounds=" + diagBadBounds +
-                (diagFirstClip ? ", first='" + diagFirstClip + "'" : "") + ")"
+                (diagFirstClip ? ", first='" + diagFirstClip + "'" : "")
         });
     }
 

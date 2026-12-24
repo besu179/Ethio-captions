@@ -12,6 +12,10 @@ from app.schemas import CaptionSegment, LanguageCode
 ProgressCallback = Callable[[str, int, int], None]
 
 
+class TranscriptionCancelledError(RuntimeError):
+    """Raised when a user cancels an active transcription job."""
+
+
 @dataclass(frozen=True, slots=True)
 class TranscriptionOptions:
     """Engine-agnostic runtime options for a transcription job."""
@@ -20,6 +24,7 @@ class TranscriptionOptions:
     keep_english_loanwords: bool = True
     strip_trailing_ethiopic_period: bool = True
     sample_rate: int = 16000
+    is_cancelled: Callable[[], bool] | None = None
 
 
 class BaseTranscriber(ABC):

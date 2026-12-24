@@ -215,3 +215,61 @@ def test_port_and_pid_helpers() -> None:
     assert 1 <= port <= 65535
     assert is_pid_alive(os.getpid()) is True
     assert is_pid_alive(-1) is False
+
+
+def test_humanize_backend_error_messages() -> None:
+    from app.main import humanize_backend_error
+
+    assert "invalid" in humanize_backend_error(RuntimeError("400 API_KEY_INVALID")).lower()
+    assert "busy" in humanize_backend_error(RuntimeError("503 UNAVAILABLE")).lower()
+    assert "rate limit" in humanize_backend_error(RuntimeError("429 RESOURCE_EXHAUSTED")).lower()
+    assert "downloaded" in humanize_backend_error(FileNotFoundError("model missing")).lower()
+
+
+def test_job_cancel_endpoint(tmp_path: Path) -> None:
+    import time
+
+    class SlowTranscriber(BaseTranscriber):
+        name = "local_whisper"
+        supported_languages = ("am",)
+
+        def transcribe(
+            self,
+            audio_path: Path,
+            options: TranscriptionOptions,
+            *,
+            on_progress: ProgressCallback | None = None,
+        ) -> list[CaptionSegment]:
+            for _ in range(40):
+                if options.is_cancelled and options.is_cancelled():
+                    from app.engines import TranscriptionCancelledError
+
+                    raise TranscriptionCancelledError("cancelled")
+                time.sleep(0.05)
+            return []
+
+    app = create_app(
+        data_dir=tmp_path / "appdata",
+        extra_model_dirs=[],
+        use_keyring=False,
+        parent_pid=os.getpid(),
+        engine_factory=lambda *args: SlowTranscriber(),
+    )
+    client = TestClient(app)
+    wav = tmp_path / "slow.wav"
+    sf.write(wav, np.zeros(16000, dtype=np.float32), 16000, subtype="PCM_16")
+
+    started = client.post(
+        "/transcribe",
+        json={"external_audio_path": str(wav), "language": "am", "engine": "local_whisper"},
+    )
+    assert started.status_code == 200
+    job_id = started.json()["job_id"]
+
+    cancel = client.post(f"/jobs/{job_id}/cancel")
+    assert cancel.status_code == 200
+    assert cancel.json()["status"] == "cancelling"
+
+    sse_res = client.get(f"/jobs/{job_id}/events")
+    events = _parse_sse_events(sse_res.text)
+    assert events[-1]["status"] == "cancelled"

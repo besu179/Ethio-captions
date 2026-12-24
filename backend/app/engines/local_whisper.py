@@ -9,7 +9,12 @@ from typing import Any
 
 import soundfile as sf
 
-from app.engines.base import BaseTranscriber, ProgressCallback, TranscriptionOptions
+from app.engines.base import (
+    BaseTranscriber,
+    ProgressCallback,
+    TranscriptionCancelledError,
+    TranscriptionOptions,
+)
 from app.schemas import CaptionSegment, WordTiming
 from app.vad import AudioChunk, detect_speech_segments, stitch_chunk_segments
 
@@ -106,6 +111,8 @@ class LocalWhisperTranscriber(BaseTranscriber):
         chunk_results: list[tuple[AudioChunk, list[CaptionSegment]]] = []
 
         for idx, ch in enumerate(speech_chunks, start=1):
+            if options.is_cancelled and options.is_cancelled():
+                raise TranscriptionCancelledError("Transcription cancelled by user.")
             if on_progress:
                 on_progress(f"transcribing {idx}/{total}", idx, total)
 
