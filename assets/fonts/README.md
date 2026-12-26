@@ -1,11 +1,14 @@
-# Bundled Fonts (SIL Open Font License)
+# Bundled Fonts
 
-Drop these freely redistributable Google Fonts `.ttf` files into this folder before running `installers/build_backend.py`:
+Font files placed here (`.ttf` / `.otf`) are automatically installed per-user by both `install_windows.bat` (no admin prompt required) and `install_mac.command`.
 
-* `NotoSansEthiopic-Regular.ttf`
-* `NotoSansEthiopic-Bold.ttf`
-* `NotoSans-Regular.ttf` (clean Latin / Afaan Oromoo Qubee coverage)
+## Currently Staged Fonts (Local Testing)
+* `NokiaPureHeadline_Bd.ttf`
+* `NokiaPureHeadline_ULt.ttf`
 
-Download source: https://fonts.google.com/noto/specimen/Noto+Sans+Ethiopic and https://fonts.google.com/noto/specimen/Noto+Sans
-
-Both `install_windows.bat` and `install_mac.command` automatically install every `.ttf`/`.otf` file found in this folder for the current user (no admin UAC required on Windows).
+> **Licensing note before public redistribution:** Verify redistribution rights for any proprietary typeface (such as Nokia Pure Headline). For an unrestricted MIT / open-source public release, replace or supplement these with **SIL Open Font License (OFL)** fonts from Google Fonts:
+> * `NotoSansEthiopic-Regular.ttf`
+> * `NotoSansEthiopic-Bold.ttf`
+> * `NotoSans-Regular.ttf` (clean Latin / Afaan Oromoo Qubee coverage)
+>
+> Download: https://fonts.google.com/noto/specimen/Noto+Sans+Ethiopic and https://fonts.google.com/noto/specimen/Noto+Sans
